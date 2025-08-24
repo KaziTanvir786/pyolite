@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyLite IDE — PyCharm‑style In‑Browser Python</title>
+
+  <!-- Monaco Editor -->
+  <script>window.require = {};</script>
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.44.0/min/vs/loader.min.js"></script>
+  <script>
+    require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.44.0/min/vs" } });
+  </script>
+
+  <!-- Pyodide (WebAssembly Python) -->
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.25.1/full/pyodide.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121931;
+      --muted: #1a2342;
+      --text: #e6e9f5;
+      --sub: #9aa4c7;
+      --accent: #7c9cff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --border: #283257;
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    html,
+    body {
+      height: 100%
+    }
+
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial;
+      background: var(--bg);
+      color: var(--text)
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: 56px 1fr 220px;
+      height: 100vh
+    }
+
+    /* Top bar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #0e1427, #0b1020 60%)
+    }
+
+    .title {
+      font-weight: 800;
+      letter-spacing: .3px;
+      padding: 0 6px
+    }
+
+    .btn {
+      background: var(--muted);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px
+    }
+
+    .btn:hover {
+      background: #202a4f
+    }
+
+    .btn.ok {
+      border-color: rgba(34, 197, 94, .35)
+    }
+
+    .btn.warn {
+      border-color: rgba(245, 158, 11, .35)
+    }
+
+    .btn:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+      filter: saturate(.6)
+    }
+
+    .ghost {
+      background: transparent
+    }
+
+    .spacer {
+      flex: 1
+    }
+
+    .status {
+      font-size: 12px;
+      color: var(--sub)
+    }
+
+    /* Layout */
+    .main {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      min-height: 0
+    }
+
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--panel);
+      padding: 10px;
+      overflow: auto
+    }
+
+    .tree-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px
+    }
+
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--sub);
+      font-size: 11px
+    }
+
+    /* Project tree */
+    .tree {
+      font-size: 13px
+    }
+
+    .node {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      cursor: pointer
+    }
+
+    .node:hover {
+      background: #1a2242
+    }
+
+    .node.active {
+      background: #202a4f;
+      outline: 1px solid rgba(124, 156, 255, .25)
+    }
+
+    .node .name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis
+    }
+
+    .node .tag {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--sub)
+    }
+
+    .children {
+      margin-left: 14px
+    }
+
+    /* Editor */
+    .editor {
+      position: relative;
+      background: #0c142c
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      padding: 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel)
+    }
+
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      background: #151d39;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      max-width: 240px
+    }
+
+    .tab.active {
+      outline: 1px solid var(--accent)
+    }
+
+    .tab .close {
+      opacity: .8;
+      cursor: pointer;
+      font-weight: 700
+    }
+
+    #editor {
+      position: absolute;
+      inset: 40px 0 0 0
+    }
+
+    /* Console */
+    .console {
+      border-top: 1px solid var(--border);
+      background: #0c142c;
+      display: grid;
+      grid-template-rows: 36px 1fr 40px
+    }
+
+    .console .header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      color: var(--sub)
+    }
+
+    .console .body {
+      padding: 10px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 13px;
+      line-height: 1.45
+    }
+
+    .line {
+      white-space: pre-wrap
+    }
+
+    .line.err {
+      color: #ff9e9e
+    }
+
+    .console .footer {
+      display: flex;
+      gap: 8px;
+      padding: 6px 10px
+    }
+
+    .inp {
+      flex: 1;
+      background: #0b1020;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 10px
+    }
+
+    /* Loading overlay with progress */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 10, 23, .92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999
+    }
+
+    .logo {
+      font-size: 28px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 12px
+    }
+
+    .progress {
+      width: min(560px, 80vw);
+      height: 12px;
+      background: #0c142c;
+      border: 1px solid #2a335c;
+      border-radius: 999px;
+      overflow: hidden
+    }
+
+    .bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #6aa3ff, #7c9cff, #a0b8ff);
+      transition: width .25s ease
+    }
+
+    .hint {
+      margin-top: 10px;
+      color: #9aa4c7;
+      font-size: 12px
+    }
+
+    /* Command palette */
+    .palette {
+      position: absolute;
+      left: 50%;
+      top: 80px;
+      transform: translateX(-50%);
+      width: min(640px, 90vw);
+      background: #0e1733;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: none;
+      z-index: 50
+    }
+
+    .palette input {
+      width: 100%;
+      padding: 12px 14px;
+      background: #0b1020;
+      color: var(--text);
+      border: none;
+      outline: none
+    }
+
+    .palette .items {
+      max-height: 320px;
+      overflow: auto
+    }
+
+    .palette .item {
+      padding: 10px 14px;
+      border-top: 1px solid #1c2750;
+      cursor: pointer
+    }
+
+    .palette .item:hover {
+      background: #18224a
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="title">🐍 PyLite IDE</div>
+      <button class="btn" id="btn-new">New</button>
+      <button class="btn" id="btn-add-file">Add File</button>
+      <button class="btn" id="btn-add-folder">Add Folder</button>
+      <button class="btn" id="btn-rename">Rename</button>
+      <button class="btn" id="btn-delete">Delete</button>
+      <div class="spacer"></div>
+      <button class="btn ok" id="btn-run" disabled>Run ▶</button>
+      <button class="btn warn" id="btn-stop" disabled>Stop ⏹</button>
+      <button class="btn" id="btn-install" disabled>pip install</button>
+      <button class="btn" id="btn-format" disabled>Format</button>
+      <button class="btn ghost" id="btn-theme">Theme</button>
+      <div class="spacer"></div>
+      <div class="status" id="status">Loading Python…</div>
+    </div>
+
+    <!-- Main: sidebar + editor -->
+    <div class="main">
+      <aside class="sidebar">
+        <div class="tree-header">
+          <div style="font-weight:800">Project</div>
+          <div class="pill" id="proj-name">untitled</div>
+        </div>
+        <div id="tree" class="tree"></div>
+        <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
+          <button class="btn" id="btn-save">Save</button>
+          <button class="btn" id="btn-load">Load</button>
+          <button class="btn" id="btn-export">Export</button>
+          <input type="file" id="file-import" style="display:none" accept="application/json" />
+          <button class="btn" id="btn-import">Import</button>
+        </div>
+      </aside>
+
+      <section class="editor">
+        <div class="tabs" id="tabs"></div>
+        <div id="editor"></div>
+      </section>
+    </div>
+
+    <!-- Console -->
+    <section class="console">
+      <div class="header">
+        <div class="pill">Console</div>
+        <div class="spacer"></div>
+        <div class="pill">Shift+Enter run • Ctrl/Cmd+S save</div>
+      </div>
+      <div class="body" id="console"></div>
+      <div class="footer">
+        <input id="stdin" class="inp" placeholder="stdin → type here when Python calls input() and press Enter…"
+          disabled />
+        <button class="btn" id="btn-clear">Clear</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Loading overlay with progress bar -->
+  <div class="overlay" id="overlay">
+    <div class="logo">🐍 Loading Python runtime…</div>
+    <div class="progress">
+      <div id="progress" class="bar"></div>
+    </div>
+    <div id="hint" class="hint">Downloading Pyodide…</div>
+  </div>
+
+  <!-- Command palette (Ctrl/Cmd+K) -->
+  <div class="palette" id="palette">
+    <input id="pal-input" placeholder="Type a command… (e.g., run, install, new, theme)" />
+    <div class="items" id="pal-items"></div>
+  </div>
+
+  <script>
+    /************** Utils **************/
+    const $ = (s, r = document) => r.querySelector(s);
+    const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+    const uid = () => Math.random().toString(36).slice(2, 10);
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+    function downloadJSON(name, data) {
+      const blob = new Blob([data], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1200);
+    }
+
+    /************** Project Model **************/
+    const DEFAULT_FILES = [
+      {
+        path: 'main.py', content: `"""
+PyLite IDE — quickstart
+- Write code on the left, open files as tabs
+- Shift+Enter to run active Python file (or main.py)
+- Use the input box for input()
+- Use pip install (micropip) for pure-Python wheels
+"""
+
+from time import sleep
+
+print("Welcome to PyLite! ✨")
+name = input("Your name: ")
+print("Hi,", name)
+for i in range(3, 0, -1):
+    print("Countdown:", i)
+    sleep(0.4)
+print("Done.")
+`},
+      {
+        path: 'pkg/utils.py', content: `def add(a, b):
+    return a + b
+`},
+      { path: 'README.md', content: '# Notes\n- This is a simple in-browser IDE backed by Pyodide.\n' }
+    ];
+
+    let project = { id: uid(), name: 'untitled', nodes: {}, root: null, openTabs: [], activeTab: null };
+
+    function makeNode({ type, name, parent = null, content = '' }) {
+      const id = uid(); const node = { id, type, name, parent, children: [], content };
+      project.nodes[id] = node; if (parent) project.nodes[parent].children.push(id); return id;
+    }
+    function pathOf(id) { const parts = []; let cur = project.nodes[id]; while (cur) { parts.push(cur.name); cur = cur.parent ? project.nodes[cur.parent] : null; } parts.pop(); return parts.reverse().join('/'); }
+    function findByPath(path) { const segs = path.split('/').filter(Boolean); let cur = project.nodes[project.root]; for (const seg of segs) { const cand = cur.children.map(i => project.nodes[i]).find(n => n.name === seg && n.type === 'folder'); if (!cand) return null; cur = cand; } return cur.id; }
+
+    function initProject(name = 'untitled', files = DEFAULT_FILES) {
+      project = { id: uid(), name, nodes: {}, root: null, openTabs: [], activeTab: null };
+      const root = makeNode({ type: 'folder', name, parent: null }); project.root = root; $('#proj-name').textContent = name;
+      for (const f of files) {
+        const parts = f.path.split('/'); let parent = root;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const seg = parts[i];
+          const exist = project.nodes[parent].children.map(id => project.nodes[id]).find(n => n.name === seg && n.type === 'folder');
+          parent = exist ? exist.id : makeNode({ type: 'folder', name: seg, parent });
+        }
+        makeNode({ type: 'file', name: parts.at(-1), parent, content: f.content });
+      }
+      renderTree(); openFileByPath('main.py'); saveLocal();
+    }
+
+    function toJSON() { return JSON.stringify(project); }
+    function fromJSON(json) { project = typeof json === 'string' ? JSON.parse(json) : json; renderTree(); if (project.openTabs.length) { openTab(project.openTabs[0]); } else openFileByPath('main.py'); }
+    function saveLocal() { localStorage.setItem('pylite-project', toJSON()); }
+    function loadLocal() { const s = localStorage.getItem('pylite-project'); if (s) { fromJSON(s); } else { initProject(); } }
+
+    /************** Tree UI **************/
+    function icon(n) { return n.type === 'folder' ? '📁' : (n.name.endsWith('.py') ? '🐍' : '📄'); }
+    function renderTree() {
+      const container = $('#tree'); container.innerHTML = '';
+      function render(id, parentEl) {
+        const n = project.nodes[id]; if (!n) return;
+        if (n.id !== project.root) {
+          const el = document.createElement('div'); el.className = 'node'; el.dataset.id = n.id; el.innerHTML = `<span>${icon(n)}</span><span class="name">${n.name}</span>${n.type === 'file' ? `<span class="tag">${n.name.split('.').pop()}</span>` : ''}`;
+          el.onclick = () => { selectNode(n.id); if (n.type === 'file') openTab(n.id); };
+          el.oncontextmenu = (e) => { e.preventDefault(); selectNode(n.id); showContextMenu(e.pageX, e.pageY, n.id); };
+          parentEl.appendChild(el);
+        }
+        if (n.type === 'folder') {
+          const wrap = document.createElement('div'); wrap.className = 'children'; parentEl.appendChild(wrap);
+          for (const cid of n.children) { render(cid, wrap); }
+        }
+      }
+      const rootWrap = document.createElement('div'); container.appendChild(rootWrap); render(project.root, rootWrap);
+    }
+
+    function selectNode(id) { $$('.node').forEach(n => n.classList.remove('active')); const el = $(`.node[data-id="${id}"]`); if (el) el.classList.add('active'); state.selected = id; }
+
+    /************** Tabs + Editor **************/
+    let editor; const state = { selected: null, running: false, theme: 'vs-dark' };
+
+    function openFileByPath(path) { const id = findByPath(path); if (id) openTab(id); }
+    function openTab(id) { const n = project.nodes[id]; if (n.type !== 'file') return; if (!project.openTabs.includes(id)) project.openTabs.push(id); project.activeTab = id; renderTabs(); loadIntoEditor(id); saveLocal(); }
+    function closeTab(id) { const idx = project.openTabs.indexOf(id); if (idx >= 0) project.openTabs.splice(idx, 1); if (project.activeTab === id) { project.activeTab = project.openTabs[idx] || project.openTabs[idx - 1] || project.openTabs[0] || null; } renderTabs(); if (project.activeTab) loadIntoEditor(project.activeTab); saveLocal(); }
+    function renderTabs() {
+      const tabs = $('#tabs'); tabs.innerHTML = ''; for (const id of project.openTabs) {
+        const n = project.nodes[id]; const el = document.createElement('div'); el.className = 'tab' + (project.activeTab === id ? ' active' : ''); el.onclick = () => { project.activeTab = id; renderTabs(); loadIntoEditor(id); };
+        const close = document.createElement('span'); close.className = 'close'; close.textContent = '×'; close.onclick = (e) => { e.stopPropagation(); closeTab(id); };
+        const name = document.createElement('div'); name.style.overflow = 'hidden'; name.style.textOverflow = 'ellipsis'; name.textContent = n.name;
+        el.appendChild(name); el.appendChild(close); tabs.appendChild(el);
+      }
+    }
+    function loadIntoEditor(id) { const n = project.nodes[id]; if (!n) return; if (!editor) initMonaco(); editor.setValue(n.content || ''); setLanguage(n.name.endsWith('.py') ? 'python' : guessLanguage(n.name)); setTimeout(() => editor.focus(), 0); }
+    function guessLanguage(name) { if (name.endsWith('.md')) return 'markdown'; if (name.endsWith('.json')) return 'json'; if (name.endsWith('.html')) return 'html'; if (name.endsWith('.css')) return 'css'; if (name.endsWith('.js')) return 'javascript'; return 'plaintext'; }
+
+    function initMonaco() {
+      require(["vs/editor/editor.main"], function () {
+        monaco.editor.defineTheme('pylite-dark', { base: 'vs-dark', inherit: true, rules: [{ token: '', background: '0c142c' }], colors: { 'editor.background': '#0c142c', 'editorLineNumber.foreground': '#506098', 'editorCursor.foreground': '#7c9cff', 'editor.lineHighlightBackground': '#111b39' } });
+        monaco.editor.defineTheme('pylite-light', { base: 'vs', inherit: true, rules: [], colors: { 'editor.background': '#f8faff' } });
+        editor = monaco.editor.create(document.getElementById('editor'), { value: '', language: 'python', theme: 'pylite-dark', minimap: { enabled: false }, fontSize: 14, roundedSelection: true, automaticLayout: true });
+        window.addEventListener('resize', () => editor.layout());
+        // Keybindings
+        editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.Enter, runActive);
+        editor.addCommand((isMac ? monaco.KeyMod.WinCtrl : monaco.KeyMod.CtrlCmd) | monaco.KeyCode.KeyS, () => { persistActive(); saveLocal(); });
+      });
+    }
+    function setLanguage(lang) { if (!window.monaco) return; monaco.editor.setModelLanguage(editor.getModel(), lang); }
+    function getActive() { return project.nodes[project.activeTab]; }
+    function persistActive() { const n = getActive(); if (n) { n.content = editor.getValue(); renderTree(); } }
+
+    /************** Pyodide runtime **************/
+    let pyodide; let inputResolve = null; let pyReady = false; let overlayInterval = null; // for indeterminate progress
+
+    function setStatus(s) { $('#status').textContent = s; }
+    function setUIReady(ready) { ['btn-run', 'btn-stop', 'btn-install', 'btn-format'].forEach(id => { const b = $('#' + id); if (b) b.disabled = !ready; }); if (!ready) $('#stdin').setAttribute('disabled', 'disabled'); else $('#stdin').removeAttribute('disabled'); }
+    function log(line, cls = '') { const el = document.createElement('div'); el.className = 'line ' + cls; el.textContent = line; $('#console').appendChild(el); $('#console').scrollTop = $('#console').scrollHeight; }
+    function clearConsole() { $('#console').innerHTML = ''; }
+
+    async function bootPyodide() {
+      try {
+        setStatus('Downloading Python…'); setUIReady(false);
+        // Show overlay with indeterminate progress (smoothly increases until ready)
+        const bar = $('#progress'); const hint = $('#hint'); const overlay = $('#overlay'); overlay.style.display = 'flex';
+        let p = 2; bar.style.width = p + '%';
+        overlayInterval = setInterval(() => { p = Math.min(96, p + Math.random() * 3 + 0.5); bar.style.width = p.toFixed(1) + '%'; }, 180);
+
+        pyodide = await loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.25.1/full/', stdout: (t) => log(t), stderr: (t) => log(t, 'err') });
+
+        // Hook stdin
+        pyodide.setStdin({ stdin: () => new Promise(resolve => { inputResolve = resolve; $('#stdin').focus(); }) });
+
+        setStatus('Initializing…'); hint.textContent = 'Initializing Python…';
+        await pyodide.runPythonAsync('import sys; print(sys.version)');
+
+        pyReady = true; setStatus('Ready'); setUIReady(true);
+        if (overlayInterval) clearInterval(overlayInterval); bar.style.width = '100%'; hint.textContent = 'Ready'; setTimeout(() => overlay.style.display = 'none', 250);
+      } catch (err) {
+        if (overlayInterval) clearInterval(overlayInterval);
+        log('Failed to load Python runtime. Check internet or CDN access.', 'err'); log(String(err), 'err');
+        setStatus('Load failed'); setUIReady(false); $('#hint').textContent = 'Load failed — see console';
+      }
+    }
+
+    async function mountProjectToFS() {
+      const FS = pyodide.FS;
+      try { FS.chdir('/'); } catch { }
+      function ensureDir(path) { const segs = path.split('/'); let p = '.'; for (const s of segs) { if (!s) continue; p += '/' + s; try { FS.mkdir(p); } catch { } } }
+      ensureDir('home/project'); FS.chdir('/home/project');
+      for (const id in project.nodes) { const n = project.nodes[id]; if (n.id === project.root) continue; const rel = pathOf(id); if (n.type === 'folder') { ensureDir(rel); } else { const dir = rel.split('/').slice(0, -1).join('/'); if (dir) ensureDir(dir); FS.writeFile('/home/project/' + rel, new TextEncoder().encode(n.content || '')); } }
+    }
+
+    async function runActive() {
+      if (!pyReady) { alert('Python not loaded yet. Wait until status says "Ready".'); return; }
+      if (state.running) { log('Already running…', 'err'); return; }
+      persistActive(); clearConsole(); setStatus('Running…'); state.running = true; setUIReady(false);
+      await mountProjectToFS();
+      const active = getActive(); const target = active && active.name.endsWith('.py') ? pathOf(active.id) : 'main.py';
+      try {
+        const code = `import sys, runpy\nsys.argv=['${target}']\nrunpy.run_path('${target}', run_name='__main__')`;
+        await pyodide.runPythonAsync(code);
+      } catch (err) { log(String(err), 'err'); }
+      finally { state.running = false; setStatus('Ready'); setUIReady(true); }
+    }
+
+    async function installPackages() {
+      if (!pyReady) { alert('Python not loaded yet.'); return; }
+      const pkgs = prompt('Packages to install (space-separated) — uses micropip', 'requests'); if (!pkgs) return;
+      setStatus('Installing…'); setUIReady(false);
+      try { await pyodide.loadPackage('micropip'); await pyodide.runPythonAsync(`import micropip; await micropip.install(${JSON.stringify(pkgs.split(/\s+/).filter(Boolean))})`); log('Installed: ' + pkgs); }
+      catch (err) { log(String(err), 'err'); }
+      setStatus('Ready'); setUIReady(true);
+    }
+
+    async function formatActive() {
+      if (!pyReady) { alert('Python not ready'); return; }
+      try {
+        await pyodide.loadPackage('micropip'); await pyodide.runPythonAsync("import micropip; await micropip.install('black')");
+        const src = editor.getValue(); pyodide.globals.set('__CODE__', src);
+        const out = await pyodide.runPythonAsync(`import black\nblack.format_file_contents(__CODE__, fast=True, mode=black.Mode())`);
+        editor.setValue(out); pyodide.globals.delete('__CODE__');
+      } catch (err) { log('Formatter failed (wheel may be unavailable).', 'err'); }
+    }
+
+    /************** Context menu (basic) **************/
+    let ctx;
+    function showContextMenu(x, y, id) {
+      hideContextMenu(); ctx = document.createElement('div'); ctx.style.position = 'absolute'; ctx.style.left = x + 'px'; ctx.style.top = y + 'px'; ctx.style.background = '#0e1733'; ctx.style.border = '1px solid var(--border)'; ctx.style.borderRadius = '8px'; ctx.style.padding = '6px'; ctx.style.zIndex = 100; document.body.appendChild(ctx);
+      for (const [label, fn] of [['Open', () => openTab(id)], ['Rename', () => $('#btn-rename').click()], ['Delete', () => $('#btn-delete').click()]]) {
+        const a = document.createElement('div'); a.textContent = label; a.style.padding = '6px 10px'; a.style.cursor = 'pointer'; a.onmouseenter = () => a.style.background = '#18224a'; a.onmouseleave = () => a.style.background = 'transparent'; a.onclick = () => { fn(); hideContextMenu(); }; ctx.appendChild(a);
+      }
+    }
+    function hideContextMenu() { if (ctx) { ctx.remove(); ctx = null; } }
+    window.addEventListener('click', hideContextMenu);
+
+    /************** Commands & events **************/
+    $('#btn-run').onclick = runActive;
+    $('#btn-stop').onclick = () => log('Stop is cooperative; reload page to hard-stop a stuck program.', 'err');
+    $('#btn-clear').onclick = clearConsole;
+    $('#btn-install').onclick = installPackages;
+    $('#btn-format').onclick = formatActive;
+    $('#btn-theme').onclick = () => {
+      if (state.theme === 'vs-dark') {
+        state.theme = 'vs'; document.documentElement.style.setProperty('--bg', '#f5f7ff'); document.documentElement.style.setProperty('--text', '#0b1020'); document.documentElement.style.setProperty('--panel', '#f0f3ff'); document.documentElement.style.setProperty('--muted', '#e8edff'); document.documentElement.style.setProperty('--sub', '#4b557a'); document.documentElement.style.setProperty('--border', '#d7defa'); if (window.monaco) monaco.editor.setTheme('pylite-light');
+      } else { state.theme = 'vs-dark'; location.reload(); }
+    };
+
+    $('#btn-save').onclick = () => { persistActive(); saveLocal(); log('Saved to browser.'); };
+    $('#btn-load').onclick = () => { loadLocal(); log('Loaded from browser storage.'); };
+    $('#btn-export').onclick = () => { persistActive(); downloadJSON(`${project.name}.pylite.json`, toJSON()); };
+    $('#btn-import').onclick = () => $('#file-import').click();
+    $('#file-import').addEventListener('change', async (e) => { const f = e.target.files[0]; if (!f) return; const text = await f.text(); fromJSON(text); log('Imported project.'); });
+
+    $('#btn-new').onclick = () => { if (confirm('Discard current project and start a new one?')) initProject(prompt('Project name', 'myproject') || 'myproject'); };
+    $('#btn-add-file').onclick = () => { const name = prompt('File name', 'script.py'); if (!name) return; let parent = state.selected && project.nodes[state.selected]?.type === 'folder' ? state.selected : project.root; const id = makeNode({ type: 'file', name, parent, content: name.endsWith('.py') ? '# new file\n' : '' }); renderTree(); openTab(id); saveLocal(); };
+    $('#btn-add-folder').onclick = () => { const name = prompt('Folder name', 'pkg'); if (!name) return; let parent = state.selected && project.nodes[state.selected]?.type === 'folder' ? state.selected : project.root; makeNode({ type: 'folder', name, parent }); renderTree(); saveLocal(); };
+    $('#btn-rename').onclick = () => { if (!state.selected) { alert('Select a file/folder in the tree.'); return; } const n = project.nodes[state.selected]; const name = prompt('New name', n.name); if (!name) return; n.name = name; renderTree(); renderTabs(); saveLocal(); };
+    $('#btn-delete').onclick = () => { if (!state.selected) { alert('Select a file/folder in the tree.'); return; } if (!confirm('Delete selected?')) return; function rm(id) { const n = project.nodes[id]; if (n.type === 'folder') { [...n.children].forEach(rm); } const p = project.nodes[n.parent]; if (p) { p.children = p.children.filter(x => x !== id); } delete project.nodes[id]; project.openTabs = project.openTabs.filter(t => t !== id); if (project.activeTab === id) project.activeTab = project.openTabs[0] || null; } rm(state.selected); state.selected = null; renderTree(); renderTabs(); if (project.activeTab) loadIntoEditor(project.activeTab); saveLocal(); };
+
+    $('#stdin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const val = e.currentTarget.value + '\n'; log(val.replace(/\n$/, '')); e.currentTarget.value = ''; if (inputResolve) { inputResolve(val); inputResolve = null; } } });
+
+    // Command palette
+    const commands = [
+      { name: 'Run ▶', action: runActive },
+      { name: 'pip install…', action: installPackages },
+      { name: 'Format', action: formatActive },
+      { name: 'New Project', action: () => $('#btn-new').click() },
+      { name: 'Add File', action: () => $('#btn-add-file').click() },
+      { name: 'Add Folder', action: () => $('#btn-add-folder').click() },
+      { name: 'Theme Toggle', action: () => $('#btn-theme').click() },
+      { name: 'Save', action: () => $('#btn-save').click() },
+      { name: 'Export', action: () => $('#btn-export').click() },
+    ];
+    function openPalette() { const pal = $('#palette'); const input = $('#pal-input'); const items = $('#pal-items'); pal.style.display = 'block'; input.value = ''; items.innerHTML = ''; input.focus(); render(); function render() { const q = input.value.toLowerCase(); items.innerHTML = ''; for (const cmd of commands.filter(c => c.name.toLowerCase().includes(q))) { const el = document.createElement('div'); el.className = 'item'; el.textContent = cmd.name; el.onclick = () => { cmd.action(); closePalette(); }; items.appendChild(el); } } input.oninput = render; input.onkeydown = (e) => { if (e.key === 'Escape') { closePalette(); } if (e.key === 'Enter') { const first = items.firstChild; if (first) { first.click(); } } } }
+    function closePalette() { const pal = $('#palette'); pal.style.display = 'none'; }
+    window.addEventListener('keydown', (e) => { if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); } });
+
+    window.addEventListener('load', () => { loadLocal(); bootPyodide(); });
+  </script>
+</body>
+
+</html>
